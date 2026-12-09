@@ -246,3 +246,20 @@ For a purely virtual device there is no actual hardware behind those addresses. 
 - Virtio devices use vendor ID `0x1AF4` (registered to Red Hat) and device IDs in the range `0x1000`–`0x107F`. Each kernel driver declares the IDs it supports, and the PCI subsystem matches what it found against those lists. For virtio this happens in two steps:
   1. The generic `virtio-pci` driver claims any device with the virtio vendor ID.
   2. That driver then works out which kind of virtio device it is (network, block, console, and so on), and the matching specific driver, such as `virtio-net` or `virtio-blk`, takes over.
+
+## PCI Base Address Register (BAR)
+
+IN PCI(e),  It's how a device tells the system where its memory-mapped or I/O-mapped resources live in the host's address space.
+
+Every PCI function has up to **six 32-bit BARs** in its configuration space (at offsets 0x10–0x24). Each one **describes a region** the device wants **exposed** — a block of registers, a frame buffer, a DMA ring, whatever — and the OS or firmware fills in the actual base address during enumeration. Once programmed, the CPU can read and write that address range and the transactions get routed to the device.
+
+A few things worth knowing:
+
+- **Discovery by writing all 1s.** Software finds out how big a region is by writing 0xFFFFFFFF to the BAR and reading it back. The device hardwires the low bits to zero, so the number of bits that stay zero reveals the size (and alignment, since regions must be naturally aligned). Software then writes the chosen base address.
+- **The low bits are flags.** Bit 0 says whether it's memory space (0) or I/O space (1). For memory BARs, bits 1–2 indicate 32-bit vs. 64-bit addressing, and bit 3 marks the region as prefetchable (safe for the bridge to read ahead / combine writes, typically for things like framebuffers rather than control registers).
+- **64-bit BARs consume two slots.** A 64-bit memory BAR uses the next BAR as its upper half, so a device with large 64-bit regions might only have three usable BARs.
+- **Not all BARs are used.** A device that only needs one region leaves the others reading as zero.
+
+On Linux you can see them with `lspci -v` — the "Memory at ..." and "I/O ports at ..." lines are the programmed BARs. Drivers then `ioremap()` (or `pci_iomap()`) the relevant BAR to get a virtual address they can access the hardware through.
+
+The term is sometimes used loosely to mean the region itself ("the device's BAR0") rather than just the register that points to it.
